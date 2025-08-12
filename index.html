@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Arbeitsplatz-Buchung</title>
+<style>
+  body {
+    font-family: Arial, sans-serif;
+    margin: 20px;
+    background: #f8fafc;
+    color: #222;
+  }
+  h1 {
+    margin-bottom: 10px;
+  }
+  #userInfo {
+    margin-bottom: 20px;
+    font-weight: bold;
+  }
+  label {
+    font-weight: 600;
+  }
+  input[type="date"] {
+    padding: 5px 8px;
+    font-size: 1rem;
+    margin-left: 8px;
+    border-radius: 5px;
+    border: 1px solid #ccc;
+  }
+  .rooms {
+    display: flex;
+    gap: 30px;
+    flex-wrap: wrap;
+    margin-top: 20px;
+  }
+  .room {
+    background: white;
+    border-radius: 8px;
+    padding: 15px;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.1);
+    min-width: 280px;
+    flex-grow: 1;
+  }
+  .room h2 {
+    margin-top: 0;
+    margin-bottom: 12px;
+    font-size: 1.2rem;
+    border-bottom: 1px solid #ddd;
+    padding-bottom: 6px;
+  }
+  .seats {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 15px;
+  }
+  .seat {
+    background: #e2e8f0;
+    border-radius: 8px;
+    padding: 15px;
+    text-align: center;
+    cursor: pointer;
+    user-select: none;
+    transition: background-color 0.3s;
+    min-height: 70px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+  .seat.free:hover {
+    background: #c7dafe;
+  }
+  .seat.booked {
+    background: #fca5a5;
+    cursor: default;
+  }
+  .seat.booked.own {
+    background: #86efac;
+    cursor: pointer;
+  }
+  .seat .label {
+    font-weight: bold;
+    margin-bottom: 6px;
+  }
+  .seat .status {
+    font-size: 0.85rem;
+    color: #555;
+  }
+  #myBookings {
+    margin-top: 25px;
+    background: white;
+    padding: 15px;
+    border-radius: 8px;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.1);
+    max-width: 600px;
+  }
+  #myBookings h3 {
+    margin-top: 0;
+  }
+  #myBookings ul {
+    list-style: none;
+    padding-left: 0;
+  }
+  #myBookings li {
+    margin-bottom: 8px;
+  }
+  #myBookings button {
+    margin-left: 15px;
+    background: #ef4444;
+    color: white;
+    border: none;
+    border-radius: 6px;
+    padding: 3px 8px;
+    cursor: pointer;
+    font-size: 0.85rem;
+  }
+  #myBookings button:hover {
+    background: #dc2626;
+  }
+  @media (max-width: 650px) {
+    .rooms {
+      flex-direction: column;
+    }
+    .room {
+      min-width: 100%;
+    }
+  }
+</style>
+</head>
+<body>
+
+<h1>Arbeitsplatz-Buchung</h1>
+<div id="userInfo"></div>
+
+<label for="datePicker">Datum auswählen:</label>
+<input type="date" id="datePicker" />
+
+<div class="rooms">
+  <div class="room" id="room1">
+    <h2>Raum 1</h2>
+    <div class="seats" id="seats-room1"></div>
+  </div>
+  <div class="room" id="room2">
+    <h2>Raum 2</h2>
+    <div class="seats" id="seats-room2"></div>
+  </div>
+</div>
+
+<div id="myBookings">
+  <h3>Meine Buchungen</h3>
+  <ul id="bookingList">
+    <li>Keine Buchungen.</li>
+  </ul>
+</div>
+
+<script>
+(() => {
+  const STORAGE_KEY = 'arbeitsplatz_buchungen';
+  let currentUser = '';
+  const rooms = {
+    room1: ['Platz 1', 'Platz 2', 'Platz 3', 'Platz 4'],
+    room2: ['Platz 1', 'Platz 2', 'Platz 3', 'Platz 4']
+  };
+
+  // User fragen
+  function askUser() {
+    let user = '';
+    while (!user) {
+      user = prompt('Bitte gib deinen Namen oder deine E-Mail ein:');
+      if (user) user = user.trim();
+      if (!user) alert('Name darf nicht leer sein.');
+    }
+    return user;
+  }
+  currentUser = localStorage.getItem('currentUser') || askUser();
+  localStorage.setItem('currentUser', currentUser);
+
+  const userInfo = document.getElementById('userInfo');
+  userInfo.textContent = 'Angemeldet als: ' + currentUser;
+
+  // Datum init auf heute
+  const datePicker = document.getElementById('datePicker');
+  const today = new Date().toISOString().slice(0,10);
+  datePicker.value = today;
+
+  // Buchungen aus localStorage laden
+  function loadBookings() {
+    try {
+      return JSON.parse(localStorage.getItem(STORAGE_KEY)) || {};
+    } catch {
+      return {};
+    }
+  }
+  function saveBookings(bookings) {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(bookings));
+  }
+
+  // Render Seats
+  function renderSeats() {
+    const bookings = loadBookings();
+    const selectedDate = datePicker.value;
+
+    for (const [roomId, seats] of Object.entries(rooms)) {
+      const container = document.getElementById('seats-' + roomId);
+      container.innerHTML = '';
+      seats.forEach((label, i) => {
+        const seatId = `platz${i+1}`;
+        const key = `${selectedDate}_${roomId}_${seatId}`;
+        const bookedBy = bookings[key] || null;
+
+        const seat = document.createElement('div');
+        seat.className = 'seat';
+        seat.classList.add(bookedBy ? 'booked' : 'free');
+
+        seat.innerHTML = `<div class="label">${label}</div>`;
+
+        if (bookedBy) {
+          if (bookedBy === currentUser) {
+            seat.classList.add('own');
+            seat.innerHTML += `<div class="status">Gebucht von dir</div><div class="status" style="margin-top:8px; font-weight:600; color:#b91c1c; cursor:pointer;" title="Buchung stornieren">Stornieren</div>`;
+            seat.onclick = () => {
+              if (confirm('Willst du die Buchung stornieren?')) {
+                delete bookings[key];
+                saveBookings(bookings);
+                renderSeats();
+                renderMyBookings();
+              }
+            };
+          } else {
+            seat.innerHTML += `<div class="status">Belegt von ${bookedBy}</div>`;
+            seat.style.cursor = 'not-allowed';
+            seat.onclick = null;
+          }
+        } else {
+          seat.innerHTML += `<div class="status">Frei</div>`;
+          seat.onclick = () => {
+            if (confirm(`Willst du ${label} in ${roomId} am ${selectedDate} buchen?`)) {
+              bookings[key] = currentUser;
+              saveBookings(bookings);
+              renderSeats();
+              renderMyBookings();
+            }
+          };
+        }
+        container.appendChild(seat);
+      });
+    }
+  }
+
+  // Meine Buchungen anzeigen
+  function renderMyBookings() {
+    const bookings = loadBookings();
+    const bookingList = document.getElementById('bookingList');
+    const entries = [];
+
+    for (const [key, user] of Object.entries(bookings)) {
+      if (user === currentUser) {
+        const [date, roomId, seatId] = key.split('_');
+        const seatIndex = parseInt(seatId.replace('platz',''),10) - 1;
+        const seatLabel = rooms[roomId][seatIndex];
+        entries.push({date, roomId, seatLabel, key});
+      }
+    }
+
+    if (entries.length === 0) {
+      bookingList.innerHTML = '<li>Keine Buchungen.</li>';
+      return;
+    }
+
+    entries.sort((a,b) => a.date.localeCompare(b.date));
+
+    bookingList.innerHTML = '';
+    entries.forEach(({date, roomId, seatLabel, key}) => {
+      const li = document.createElement('li');
+      li.textContent = `${date} - ${roomId} - ${seatLabel}`;
+      const cancelBtn = document.createElement('button');
+      cancelBtn.textContent = 'Stornieren';
+      cancelBtn.onclick = () => {
+        if (confirm('Buchung stornieren?')) {
+          const bookings = loadBookings();
+          delete bookings[key];
+          saveBookings(bookings);
+          renderSeats();
+          renderMyBookings();
+        }
+      };
+      li.appendChild(cancelBtn);
+      bookingList.appendChild(li);
+    });
+  }
+
+  // Event Datum ändern
+  datePicker.addEventListener('change', () => {
+    renderSeats();
+  });
+
+  renderSeats();
+  renderMyBookings();
+
+})();
+</script>
+
+</body>
+</html>
